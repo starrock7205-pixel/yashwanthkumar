@@ -175,6 +175,7 @@ function bindPointer() {
 let last = 0;
 let pScroll = 0;
 let walkVel = 0;
+let walkPhase = 0;
 function frame(now) {
   if (!app.running) return;
   const t = (now - app.t0) / 1000;
@@ -186,6 +187,9 @@ function frame(now) {
   walkVel = damp(walkVel, Math.min(1, Math.abs(sy - pScroll) / dt / 2400), 3.4, dt);
   pScroll = sy;
   app.stage.walkBoost = walkVel;
+  // the stride phase: ~0.58 Hz at rest (a slow, sure-footed strut), scroll
+  // energy speeds his pace up to ~2 steps a second
+  walkPhase += dt * 3.64 * (1 + 0.7 * walkVel);
 
   for (const [at, name] of CUES) {
     if (t >= at && !app.fired.has(name)) {
@@ -203,6 +207,7 @@ function frame(now) {
   app.stage.parallax.y = p.y * gate;
 
   const state = sample(t, app.word.letters.length, app.order);
+  state.walkPhase = walkPhase;
 
   // after the intro the wordmark breathes very slightly, so the frame never
   // becomes a static image

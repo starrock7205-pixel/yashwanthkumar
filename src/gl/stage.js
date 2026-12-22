@@ -32,28 +32,30 @@ const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 /**
  * The gait, sampled at t seconds.
  *
- * During the walk-in the stride is full: a bob at ~1.34 Hz, a sway at half
- * that, a lean that leads the sway. He does NOT stop after arriving - the
- * stride continues in place at half power forever (a man walking, never a
- * balloon bobbing), and `boost` (scroll energy from main.js, 0..1) pours
- * more power into it the faster you scroll. `talk` (head tilt + chest
- * breathing, consumed by the fragment shader) ramps up as his "voice".
+ * Everything here is SYNCED to the stride phase (`phase`, radians, walked
+ * into the shader as uWalk): the body bobs at step rate, sways at cycle
+ * rate and rocks in a slow swagger - a confident, sure-footed strut, never
+ * a jitter. `walkAmp` is the leg power (full coming in, a perpetual
+ * half-power walk after, lifted by scroll `boost`). `talk` (head tilt +
+ * chest breathing) ramps up as his "voice".
  */
-export function gait(t, boost = 0) {
-  // stride envelope: full across the walk-in
+export function gait(t, boost = 0, phase = null) {
+  // full stride across the walk-in; after he lands he keeps walking forever
   const env = Math.sin(Math.PI * clamp01((t - 0.35) / 2.4));
-  const idle = 0.55 + 0.45 * Math.sin(t * 0.31);
-  // perpetual stride after he lands: half-power walking in place, amplified
-  // by scroll speed so movement always reads as HIM walking
   const arrive = smooth((t - 2.1) / 1.1);
-  const walk = arrive * (0.55 + 0.45 * idle) * (1 + Math.min(boost, 1));
-  const bob = Math.sin(t * 8.4) * (0.018 * env + 0.0092 * walk + 0.0018 * idle);
-  const sway = Math.sin(t * 4.2 + 1.1) * (0.011 * env + 0.0056 * walk + 0.0012 * idle);
-  const lean = Math.sin(t * 4.2 + 0.4) * (0.024 * env + 0.0125 * walk + 0.0026 * idle);
+  const walkAmp = Math.max(env, arrive * (0.80 + 0.20 * Math.min(boost, 1)));
+  // phase comes from main.js so scrolling can speed the pace up; a still
+  // frame falls back to the resting cadence (~0.58 Hz cycle, ~1.2 steps/s)
+  const ph = phase != null ? phase : t * 3.64;
+  // body dynamics locked to that phase: bob at step rate (2 per cycle),
+  // hip sway and a slow lean rock at cycle rate - smooth, never shaking
+  const bob = Math.sin(ph * 2) * 0.0105 * (0.55 + 0.45 * walkAmp);
+  const sway = Math.sin(ph) * 0.0060 * (0.45 + 0.55 * walkAmp);
+  const lean = Math.sin(ph + 0.7) * 0.0170 * (0.50 + 0.50 * walkAmp);
   const talk = smooth((t - 1.1) / 1.6);                 // alive from his arrival
   const shimmer = 0.30 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.9));
   const exposure = 0.42 + 0.58 * smooth((t - 0.35) / 1.7);  // out of the void
-  return { bob, sway, lean, talk, shimmer, exposure };
+  return { bob, sway, lean, talk, shimmer, exposure, walkAmp, ph };
 }
 
 /** Measure a portrait's subject box from its alpha channel, once. */
@@ -253,7 +255,7 @@ export class Stage {
 
     const px = this.parallax.x;
     const py = this.parallax.y;
-    const g = gait(time, this.walkBoost || 0);
+    const g = gait(time, this.walkBoost || 0, state.walkPhase);
 
     // ---- 1 plate --------------------------------------------------------
     {
@@ -402,9 +404,26 @@ export class Stage {
     gl.uniform1f(p.u.uFloorY, 1.0);
     const { word, h } = this.layout;
     gl.uniform2f(p.u.uBand, word.y / h, (word.y + word.h) / h);
+    // three puppet layers: the two legs swing UNDER the jacket (side-masked
+    // in the fragment shader, each stepping through the stride cycle), the
+    // torso rides on top of the hip overlap so the hem stays clean
+    const R = [geo.rect[0] + geo.sway, geo.rect[1] + geo.bob,
+      geo.rect[2], geo.rect[3]];
+    const LEG_TOP = 0.55, TORSO = 0.68;
+    for (const leg of [-1, 1]) {
+      gl.uniform1f(p.u.uLeg, leg);
+      gl.uniform1f(p.u.uWalk, g.ph);
+      gl.uniform1f(p.u.uWalkAmp, g.walkAmp);
+      gl.uniform1f(p.u.uBuild, 0);
+      this._quad(p,
+        [R[0], R[1] + R[3] * LEG_TOP, R[2], R[3] * (1 - LEG_TOP)],
+        [0, LEG_TOP, 1, 1 - LEG_TOP], skew, g.lean);
+    }
+    gl.uniform1f(p.u.uLeg, 0);
+    gl.uniform1f(p.u.uWalkAmp, 0);
+    gl.uniform1f(p.u.uBuild, 1);
     this._quad(p,
-      [geo.rect[0] + geo.sway, geo.rect[1] + geo.bob,
-        geo.rect[2], geo.rect[3]],
-      [0, 0, 1, 1], skew, g.lean);
+      [R[0], R[1], R[2], R[3] * TORSO],
+      [0, 0, 1, TORSO], skew, g.lean);
   }
 }

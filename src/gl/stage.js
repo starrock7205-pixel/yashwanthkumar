@@ -33,17 +33,23 @@ const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
  * The gait, sampled at t seconds.
  *
  * During the walk-in the stride is full: a bob at ~1.34 Hz, a sway at half
- * that, a lean that leads the sway. After he arrives the stride decays to a
- * barely-there idle so the frame still breathes, and `talk` (head tilt + chest
+ * that, a lean that leads the sway. He does NOT stop after arriving - the
+ * stride continues in place at half power forever (a man walking, never a
+ * balloon bobbing), and `boost` (scroll energy from main.js, 0..1) pours
+ * more power into it the faster you scroll. `talk` (head tilt + chest
  * breathing, consumed by the fragment shader) ramps up as his "voice".
  */
-export function gait(t) {
-  // stride envelope: rises across the emergence, gone by the settle
+export function gait(t, boost = 0) {
+  // stride envelope: full across the walk-in
   const env = Math.sin(Math.PI * clamp01((t - 0.35) / 2.4));
   const idle = 0.55 + 0.45 * Math.sin(t * 0.31);
-  const bob = Math.sin(t * 8.4) * (0.018 * env + 0.0024 * idle);
-  const sway = Math.sin(t * 4.2 + 1.1) * (0.011 * env + 0.0016 * idle);
-  const lean = Math.sin(t * 4.2 + 0.4) * (0.024 * env + 0.0035 * idle);
+  // perpetual stride after he lands: half-power walking in place, amplified
+  // by scroll speed so movement always reads as HIM walking
+  const arrive = smooth((t - 2.1) / 1.1);
+  const walk = arrive * (0.55 + 0.45 * idle) * (1 + Math.min(boost, 1));
+  const bob = Math.sin(t * 8.4) * (0.018 * env + 0.0092 * walk + 0.0018 * idle);
+  const sway = Math.sin(t * 4.2 + 1.1) * (0.011 * env + 0.0056 * walk + 0.0012 * idle);
+  const lean = Math.sin(t * 4.2 + 0.4) * (0.024 * env + 0.0125 * walk + 0.0026 * idle);
   const talk = smooth((t - 1.1) / 1.6);                 // alive from his arrival
   const shimmer = 0.30 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.9));
   const exposure = 0.42 + 0.58 * smooth((t - 0.35) / 1.7);  // out of the void
@@ -247,7 +253,7 @@ export class Stage {
 
     const px = this.parallax.x;
     const py = this.parallax.y;
-    const g = gait(time);
+    const g = gait(time, this.walkBoost || 0);
 
     // ---- 1 plate --------------------------------------------------------
     {

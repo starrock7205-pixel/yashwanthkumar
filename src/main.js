@@ -5,7 +5,7 @@
 // starts and he pops in three frames later. Nothing is revealed until
 // everything needed for the first eight seconds is in hand.
 
-import { Stage } from './gl/stage.js';
+import { Stage, gait } from './gl/stage.js';
 import { computeLayout } from './scene/layout.js';
 import { buildWord, fontsReady } from './scene/type.js';
 import { Furniture } from './scene/furniture.js';
@@ -173,11 +173,19 @@ function bindPointer() {
 }
 
 let last = 0;
+let pScroll = 0;
+let walkVel = 0;
 function frame(now) {
   if (!app.running) return;
   const t = (now - app.t0) / 1000;
   const dt = Math.min(0.05, (now - last) / 1000 || 0.016);
   last = now;
+  // scroll energy: the faster he scrolls, harder "our man" strides - the
+  // gait reads as walking through the scroll, never floating in place
+  const sy = window.scrollY || 0;
+  walkVel = damp(walkVel, Math.min(1, Math.abs(sy - pScroll) / dt / 2400), 3.4, dt);
+  pScroll = sy;
+  app.stage.walkBoost = walkVel;
 
   for (const [at, name] of CUES) {
     if (t >= at && !app.fired.has(name)) {
@@ -295,5 +303,6 @@ window.__shot = async (name = 'shot', at = null) => {
 
 // live tuning of the letter surface
 window.__tune = (k, v) => { app.stage[k] = v; return app.stage[k]; };
+window.__gait = gait;   // review hook: gait(t, boost) amplitudes
 
 main().catch((e) => degrade(e.message));

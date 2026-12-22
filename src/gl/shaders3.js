@@ -318,10 +318,21 @@ precision highp float;
 layout(location=0) in vec2 aPos;
 uniform vec4 uRect;    // x, y, w, h in pixels
 uniform vec2 uRes;
+uniform vec2 uPose;    // x: horizontal turn (1 = square to camera), y: lean rad
 out vec2 vUV;
 void main(){
+  // the texture keeps the ORIGINAL quad; only the geometry turns, so the
+  // portrait reads as a body angled toward the clock without mirroring
+  vec2 a = aPos;
+  if (uPose.x != 1.0) a.x = 0.5 + (a.x - 0.5) * uPose.x;
+  if (uPose.y != 0.0) {
+    vec2 piv = vec2(0.5, 1.0);          // pivot at his feet
+    vec2 d = a - piv;
+    float c = cos(uPose.y), s = sin(uPose.y);
+    a = piv + vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+  }
   vUV = aPos;
-  vec2 px = uRect.xy + aPos * uRect.zw;
+  vec2 px = uRect.xy + a * uRect.zw;
   gl_Position = vec4(px.x / uRes.x * 2.0 - 1.0, 1.0 - px.y / uRes.y * 2.0, 0.0, 1.0);
 }`;
 
@@ -334,12 +345,20 @@ uniform float uOpacity;
 uniform float uRim;
 uniform vec2  uLightDir;   // toward the active year
 uniform float uHeat;
+uniform float uGaze;       // 0..1: head turned toward the clock
 out vec4 frag;
 
 void main(){
   // vUV is already y-down from V3_QUAD and the texture is uploaded unflipped,
   // so v maps straight through; inverting here stands him on his head
-  vec4 s = texture(uFig, vUV);
+  // The gaze: he is WATCHING the machine, so the head band shears toward the
+  // dial (up and to the right) while the body is already angled by uPose.
+  vec2 uv = vUV;
+  float head = smoothstep(0.34, 0.02, vUV.y);
+  uv.x -= uGaze * head * 0.038;
+  uv.y += uGaze * head * 0.010;
+  if(uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+  vec4 s = texture(uFig, uv);
   float a = s.a;
   if(a <= 0.004) discard;
 
@@ -348,10 +367,10 @@ void main(){
 
   // rim from the matte's own gradient, so it rides his real outline
   vec2 texel = vec2(1.0) / vec2(textureSize(uFig, 0));
-  float ax = texture(uFig, vUV + vec2(texel.x, 0.0)).a
-           - texture(uFig, vUV - vec2(texel.x, 0.0)).a;
-  float ay = texture(uFig, vUV + vec2(0.0, texel.y)).a
-           - texture(uFig, vUV - vec2(0.0, texel.y)).a;
+  float ax = texture(uFig, uv + vec2(texel.x, 0.0)).a
+           - texture(uFig, uv - vec2(texel.x, 0.0)).a;
+  float ay = texture(uFig, uv + vec2(0.0, texel.y)).a
+           - texture(uFig, uv - vec2(0.0, texel.y)).a;
   vec2 n = vec2(-ax, -ay);
   float edge = length(n);
   if(edge > 0.001){
@@ -368,14 +387,14 @@ void main(){
     col += vec3(1.0, 0.28, 0.10) * pow(key, 2.5) * edge * 0.8 * uRim * uHeat;
   }
   // the floor pool throws warmth back up at his legs
-  col += vec3(1.0, 0.44, 0.17) * smoothstep(0.55, 1.0, vUV.y) * 0.16 * uRim * a;
+  col += vec3(1.0, 0.44, 0.17) * smoothstep(0.55, 1.0, uv.y) * 0.16 * uRim * a;
 
   float g = texture(uGrain, gl_FragCoord.xy / 512.0).r;
   col += (g - 0.5) * 0.018;
 
-  // the portrait is framed to the thigh: dissolve the crop into the dark so
-  // he stands in the room rather than ending on a hard photographic edge
-  a *= smoothstep(0.0, 0.075, 1.0 - vUV.y);
+  // full-body portrait now: only the sole of the shoe softens into the
+  // floor, so the near arcs cross visible feet instead of a dissolved shin
+  a *= smoothstep(0.0, 0.03, 1.0 - uv.y);
   if (a <= 0.004) discard;
 
   float o = a * uOpacity;

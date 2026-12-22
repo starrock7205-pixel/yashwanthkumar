@@ -82,16 +82,25 @@ export async function initUniverse() {
     if (!state.running) return;
     const dt = Math.min(0.05, (now - state.last) / 1000 || 0.016);
     state.last = now;
-    const t = reduced ? T2.alive + 2 : (now - state.started) / 1000;
+    let t = reduced ? T2.alive + 2 : (now - state.started) / 1000;
 
     // scrolling dollies the camera through the room; the sequence itself is
     // time-based so its choreography cannot be scrubbed out of shape
     const r = section.getBoundingClientRect();
+    // a fast scroller must never meet a black room: once the section is half
+    // on screen the choreography is at least at the materialise beat, so the
+    // card deck is built on screen instead of off of it
+    if (!reduced && t < T2.materialise - 0.35 && r.top < window.innerHeight * 0.5) {
+      state.started = now - (T2.materialise - 0.35) * 1000;
+      t = T2.materialise - 0.35;
+    }
     const room = section.offsetHeight - window.innerHeight;
     const sp = room > 4 ? Math.min(1, Math.max(0, -r.top / room)) : 0;
 
     uni.render(t, dt, sp);
-    if (t >= T2.alive * 0.4) section.classList.add('is-on');
+    // light up early: by the time the section is on screen the room must
+    // already be visible (the .is-on gate carries the opacity + title)
+    if (t >= T2.wake + 0.5) section.classList.add('is-on');
 
     state.raf = requestAnimationFrame(frame);
   };
@@ -105,12 +114,15 @@ export async function initUniverse() {
   };
   const stop = () => { state.running = false; cancelAnimationFrame(state.raf); };
 
+  // threshold 0: the room starts building on the FIRST pixel of scroll
+  // toward it (at .30 the choreography began only once a third of the
+  // 100svh section was on screen, so a normal scroller met a black room)
   new IntersectionObserver((entries) => {
     for (const e of entries) {
       state.visible = e.isIntersecting;
       if (e.isIntersecting) start(); else stop();
     }
-  }, { threshold: 0.30 }).observe(section);
+  }, { threshold: 0 }).observe(section);
 
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') stop();

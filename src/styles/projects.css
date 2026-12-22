@@ -305,9 +305,19 @@
 }
 .gallery.is-set .g-card,
 .gallery.is-set .gallery__person { opacity: 1; }
+
+/* he is alive too: a slow weight-shift while he presents (the JS transform
+   keeps owning translate3d/scale, these longhands compose on top) */
+.gallery__person { animation: personIdle 5.8s ease-in-out infinite alternate; }
+@keyframes personIdle {
+  from { translate: 0 0; rotate: -0.35deg; }
+  to   { translate: 0 -6px; rotate: 0.4deg; }
+}
 .gallery.is-set .g-label { opacity: 1; transform: none; }
 
 @media (prefers-reduced-motion: reduce) {
+  .gallery__person { animation: none; }
+
   .g-card__in { animation: none; }
   .g-label { transition-duration: 0.01ms; transition-delay: 0s; }
 }

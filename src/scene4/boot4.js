@@ -15,6 +15,7 @@ import { createGL } from '../gl/renderer.js';
 import { Gallery } from './gallery.js';
 import { CARDS, PERSON, PORTRAIT, fitCover } from './layout4.js';
 import { sample4, cardIn, popEase, T4 } from './timeline4.js';
+import { pulseRing } from '../fx.js';
 
 const damp = (v, to, k, dt) => v + (to - v) * (1 - Math.exp(-k * dt));
 
@@ -130,6 +131,7 @@ export async function initGallery() {
   }
   const gallery = new Gallery(canvas, gl);
   await gallery.load();
+  const pin = section.querySelector('.gallery__pin');
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const labels = [...section.querySelectorAll('.g-label')];
@@ -233,8 +235,27 @@ export async function initGallery() {
   deck.addEventListener('pointerout', (e) => {
     if (!e.relatedTarget || !e.relatedTarget.closest('.g-card')) {
       deck.classList.remove('is-hot');
+      hov.el = null;
     }
   });
+
+  // ---- cursor spotlight ---------------------------------------------------
+  // --mouse-x/--mouse-y are pixel offsets from the card's centre; the glow
+  // layer translates on the compositor (see projects.css). hov feeds the
+  // damped tilt the frame loop composes into the hovered card's transform.
+  const hov = { el: null, nx: 0, ny: 0, dx: 0, dy: 0 };
+  section.addEventListener('pointermove', (e) => {
+    const c = e.target.closest && e.target.closest('.g-card');
+    if (!c || !deck.contains(c)) return;
+    const r = c.getBoundingClientRect();
+    const mx = (e.clientX - r.left) / r.width - 0.5;
+    const my = (e.clientY - r.top) / r.height - 0.5;
+    c.style.setProperty('--mouse-x', `${(mx * r.width).toFixed(1)}px`);
+    c.style.setProperty('--mouse-y', `${(my * r.height).toFixed(1)}px`);
+    hov.el = c;
+    hov.nx = mx * 2;
+    hov.ny = my * 2;
+  }, { passive: true });
 
   // ---- the clock -----------------------------------------------------------
   const state = { started: 0, running: false, visible: false, raf: 0, last: 0, set: false };
@@ -274,11 +295,20 @@ export async function initGallery() {
       const str = (6 + (1 - d) * 26) * live;
       const tx = ptr.x * str;
       const ty = ptr.y * str * 0.55;
+      // the hovered card also tilts toward the cursor — damped in the same
+      // loop that already composes its transform, so it stays at 60fps
+      let tilt = '';
+      if (!reduced && hov.el === el) {
+        hov.dx = damp(hov.dx, hov.nx, 6, dt);
+        hov.dy = damp(hov.dy, hov.ny, 6, dt);
+        tilt = ` rotateY(${(hov.dx * 6).toFixed(2)}deg)`
+          + ` rotateX(${(-hov.dy * 4.5).toFixed(2)}deg)`;
+      }
       el.style.transform =
         `translate3d(${tx.toFixed(2)}px, ${(ty + rise).toFixed(2)}px, 0) `
         + `rotateX(${((1 - e) * -24).toFixed(2)}deg) `
         + `rotateZ(${((1 - e) * (i % 2 ? 3.5 : -3.5)).toFixed(2)}deg) `
-        + `scale(${(0.84 + e * 0.16).toFixed(4)})`;
+        + `scale(${(0.84 + e * 0.16).toFixed(4)})` + tilt;
       const op = Math.min(1, Math.max(0, e * 2.4));
       el.style.opacity = op.toFixed(3);
       // blur -> sharp is part of the pop; cleared once settled so hover and
@@ -304,6 +334,16 @@ export async function initGallery() {
     }
     if (s.live) section.classList.add('is-live');
 
+    // shockwave around the portrait the moment he rises into the light
+    if (personArmed && pe > 0.45) {
+      personArmed = false;
+      const pr = pin.getBoundingClientRect();
+      const rr = person.getBoundingClientRect();
+      pulseRing(pin, rr.left - pr.left + rr.width / 2,
+        rr.top - pr.top + rr.height * 0.55,
+        Math.max(170, rr.height * 0.72), 0);
+    }
+
     state.raf = requestAnimationFrame(frame);
   };
 
@@ -316,10 +356,12 @@ export async function initGallery() {
   };
   const stop = () => { state.running = false; cancelAnimationFrame(state.raf); };
 
+  let personArmed = true;
   new IntersectionObserver((entries) => {
     for (const e of entries) {
       state.visible = e.isIntersecting;
-      if (e.isIntersecting) start(); else stop();
+      if (e.isIntersecting) start();
+      else { stop(); personArmed = true; }
     }
   }, { threshold: 0.22 }).observe(section);
 

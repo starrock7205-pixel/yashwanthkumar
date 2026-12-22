@@ -11,6 +11,7 @@ import { createGL } from '../gl/renderer.js';
 import { Chrono } from './chrono.js';
 import { YEARS, timeAt } from './layout3.js';
 import { T3 } from './timeline3.js';
+import { pulseRing } from '../fx.js';
 
 // The card artwork is painted at runtime: a warm gradient, the node numeral
 // and a milestone tag - no year photos, no 404s, one palette across all six.
@@ -66,6 +67,7 @@ export async function initChrono() {
     section.classList.add('is-fallback');
     return null;
   }
+  const pin = section.querySelector('.chrono__pin');
 
   // The figure's layer: a second, transparent context on the canvas stacked
   // over the card deck, so he stands in front of the timeline. Optional — if
@@ -81,8 +83,18 @@ export async function initChrono() {
     glFront ? { canvas: frontCanvas, gl: glFront } : null);
   await chrono.load();
 
+  let lastTarget = 0;
   function setTarget(u) {
-    chrono.targetU = Math.max(0, Math.min(YEARS.length - 1, u));
+    const v = Math.max(0, Math.min(YEARS.length - 1, u));
+    chrono.targetU = v;
+    // crossing into another year (node click, hover, or the rail sweep) sends
+    // a shockwave out of the portrait standing in front of the clock
+    const idx = Math.round(v);
+    if (idx !== lastTarget) {
+      lastTarget = idx;
+      const f = chrono.layout && chrono.layout.figure;
+      if (f) pulseRing(pin, f.cx, f.feet - f.h * 0.42, f.h * 0.7);
+    }
   }
 
   // ---- cards -------------------------------------------------------------
@@ -190,6 +202,17 @@ export async function initChrono() {
     // far from the rail the visitor is not aiming at anything; hold the last
     // year rather than swinging the hand at stray movement
     if (dist < r.height * 0.55) setTarget(u);
+
+    // holographic hover: --mouse-x/--mouse-y in px from the target's centre
+    const hot = e.target.closest
+      && (e.target.closest('.yr') || e.target.closest('.yr-tag'));
+    if (hot) {
+      const hr = hot.getBoundingClientRect();
+      hot.style.setProperty('--mouse-x',
+        `${(((e.clientX - hr.left) / hr.width) - 0.5) * hr.width}px`);
+      hot.style.setProperty('--mouse-y',
+        `${(((e.clientY - hr.top) / hr.height) - 0.5) * hr.height}px`);
+    }
   }, { passive: true });
 
   section.addEventListener('pointerleave', () => { chrono.pointer.inside = false; });
@@ -214,7 +237,14 @@ export async function initChrono() {
     const s = chrono.render(t, dt);
 
     if (s) {
-      if (s.live) section.classList.add('is-live');
+      if (s.live) {
+        section.classList.add('is-live');
+        if (liveArmed) {
+          liveArmed = false;
+          const f = chrono.layout && chrono.layout.figure;
+          if (f) pulseRing(pin, f.cx, f.feet - f.h * 0.42, f.h * 0.7, 0);
+        }
+      }
       for (let i = 0; i < cards.length; i++) {
         const near = 1 - Math.min(1, Math.abs(i - chrono.u));
         cards[i].style.setProperty('--in', s.cards[i].toFixed(3));
@@ -241,10 +271,12 @@ export async function initChrono() {
   };
   const stop = () => { state.running = false; cancelAnimationFrame(state.raf); };
 
+  let liveArmed = true;
   new IntersectionObserver((entries) => {
     for (const e of entries) {
       state.visible = e.isIntersecting;
-      if (e.isIntersecting) start(); else stop();
+      if (e.isIntersecting) start();
+      else { stop(); liveArmed = true; }
     }
   }, { threshold: 0.22 }).observe(section);
 

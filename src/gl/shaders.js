@@ -14,15 +14,28 @@ uniform vec2 uRes;
 uniform vec4 uUV;                          // sub-rect in the source texture
 uniform vec2 uSkew;                        // parallax / drift offset in pixels
 uniform float uRot;                        // lean, radians, around the feet
-uniform float uLeg;                        // 0 torso, -1 left leg, +1 right leg
+uniform float uSeg;                        // 0 torso, 1 head, 2 thigh, 3 shin
+uniform float uLeg;                        // -1 left half, +1 right half, 0 none
 uniform float uWalk;                       // stride phase, radians
 uniform float uWalkAmp;                    // stride power 0..1
 uniform float uBuild;                      // shoulder breadth 0..1
+uniform float uArmAmp;                     // hanging-arm swing power
+uniform vec2  uHeadOff;                    // head counter-bob, local units
+uniform float uHeadTilt;                   // chin-up tilt about the neck
 out vec2 vUV;
 out vec2 vLocal;
 out vec2 vScreen;
+
+// rotate p around q by ang (2D, y down)
+vec2 rot2(vec2 p, vec2 q, float ang){
+  vec2 d = p - q;
+  float c = cos(ang), s = sin(ang);
+  return q + vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+}
+
 void main(){
   vec2 a = aPos;
+  vec2 uv = uUV.xy + aPos * uUV.zw;        // true position on the portrait
 
   // ---- build: broader shoulders and chest, a fighter's frame -------------
   if(uBuild > 0.0){
@@ -30,34 +43,54 @@ void main(){
     a.x = 0.5 + (a.x - 0.5) * (1.0 + 0.05 * uBuild * sh);
   }
 
-  // ---- legs: a real stride cycle below the hip ---------------------------
-  // each leg crosses the centreline (the swagger), then recovers outward in
-  // stance; the returning leg lifts, so it shortens about the hip anchor.
-  // Alternating by PI between the layers makes them step one after the other.
-  if(uLeg != 0.0 && uWalkAmp > 0.0){
-    float ph = uWalk + (uLeg > 0.0 ? 3.14159265 : 0.0);
-    float c = 0.5 - 0.5 * cos(ph);            // 0 at the side .. 1 crossed over
-    float lift = max(0.0, -sin(ph));          // air time on the swing back
-    vec2 piv = vec2(uLeg < 0.0 ? 0.45 : 0.55, 0.06);
-    a.x += -uLeg * 0.085 * c * uWalkAmp;      // toward the centreline
-    a.y = piv.y + (a.y - piv.y) * (1.0 - 0.075 * lift * uWalkAmp);
-    float lr = -uLeg * 0.06 * sin(ph + 1.2) * uWalkAmp;   // thigh leads
-    vec2 d = a - piv;
-    float cc = cos(lr), ss = sin(lr);
-    a = piv + vec2(d.x * cc - d.y * ss, d.x * ss + d.y * cc);
+  // ---- the hanging arm: swings from the shoulder, opposite the leg -------
+  // a smooth column shear - continuous with the torso, so no seam can open
+  if(uArmAmp > 0.0){
+    float col = 1.0 - smoothstep(0.32, 0.40, uv.x);      // the arm column
+    float fromShoulder = smoothstep(0.30, 0.42, uv.y);   // anchored at the top
+    float swing = sin(uWalk + 3.14159265);               // opposite phase
+    a.x += col * fromShoulder * swing * uArmAmp;
   }
 
-  // the whole body rocks about the feet - the strut, same pivot for every
-  // layer (computed from uUV so band draws lean around the real floor point)
+  // ---- legs: thigh and shin as real joints -------------------------------
+  if(uSeg >= 2.0){
+    float side = uLeg;
+    float ph = uWalk + (side > 0.0 ? 3.14159265 : 0.0);
+    float c = 0.5 - 0.5 * cos(ph);          // 0 at home .. 1 crossed over
+    float lift = max(0.0, -sin(ph));        // swing-back air time
+    // the stride ramps in from the hip, so the pelvis stays put
+    float w = smoothstep(0.555, 0.735, uv.y);
+    a.x += -side * 0.10 * c * uWalkAmp * w;
+
+    if(uSeg > 2.5){                          // shin: knee flex + foreshorten
+      float flex = pow(lift, 0.8);
+      vec2 kp = (vec2(side < 0.0 ? 0.415 : 0.505, 0.735) - uUV.xy) / uUV.zw;
+      a.y = kp.y + (a.y - kp.y) * (1.0 - 0.22 * flex * uWalkAmp);
+      a = rot2(a, kp, side * 0.16 * flex * uWalkAmp);      // foot hangs inward
+    }
+    // the whole leg lifts from the hip when it leaves the floor
+    if(lift > 0.0){
+      float hipL = (0.565 - uUV.y) / uUV.w;
+      a.y = hipL + (a.y - hipL) * (1.0 - 0.07 * lift * uWalkAmp);
+    }
+  }
+
+  // ---- head: counter-bobs with the body so the face stays steady ---------
+  if(uSeg > 0.5 && uSeg < 1.5){
+    a += uHeadOff;
+    vec2 np = (vec2(0.445, 0.30) - uUV.xy) / uUV.zw;      // neck pivot
+    a = rot2(a, np, uHeadTilt);
+  }
+
+  // the whole body rocks about the feet - the strut; every band computes the
+  // same floor point from uUV, so the layers rock as one figure
   if(uRot != 0.0){
     float feetY = (1.0 - uUV.y) / max(uUV.w, 1e-4);
-    vec2 piv = vec2(0.5, feetY);
-    vec2 d = a - piv;
-    float c = cos(uRot), s = sin(uRot);
-    a = piv + vec2(d.x * c - d.y * s, d.x * s + d.y * c);
+    a = rot2(a, vec2(0.5, feetY), uRot);
   }
+
   vLocal = a;
-  vUV = uUV.xy + aPos * uUV.zw;
+  vUV = uv;
   vec2 px = uRect.xy + a * uRect.zw + uSkew;
   vScreen = px / uRes;
   vec2 clip = vec2(px.x / uRes.x * 2.0 - 1.0, 1.0 - px.y / uRes.y * 2.0);
@@ -241,8 +274,8 @@ void main(){
   if(a <= 0.004) discard;
   // puppet split: each leg layer keeps only its own half of the photograph
   // (soft edge so the seam never jaggies against the dark trousers)
-  if(uLeg < 0.0) a *= 1.0 - smoothstep(0.492, 0.508, vUV.x);
-  else if(uLeg > 0.0) a *= smoothstep(0.492, 0.508, vUV.x);
+  if(uLeg < 0.0) a *= 1.0 - smoothstep(0.452, 0.464, vUV.x);
+  else if(uLeg > 0.0) a *= smoothstep(0.452, 0.464, vUV.x);
   if(a <= 0.004) discard;
   vec3 col = s.rgb;                     // straight alpha: colour as shot
 

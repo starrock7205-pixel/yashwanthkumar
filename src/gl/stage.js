@@ -404,26 +404,46 @@ export class Stage {
     gl.uniform1f(p.u.uFloorY, 1.0);
     const { word, h } = this.layout;
     gl.uniform2f(p.u.uBand, word.y / h, (word.y + word.h) / h);
-    // three puppet layers: the two legs swing UNDER the jacket (side-masked
-    // in the fragment shader, each stepping through the stride cycle), the
-    // torso rides on top of the hip overlap so the hem stays clean
+    // the articulated puppet: right leg (behind), left leg (in front), torso
+    // with the swinging arm, then the head - which counter-bobs so his face
+    // rides steady while the body works underneath it
     const R = [geo.rect[0] + geo.sway, geo.rect[1] + geo.bob,
       geo.rect[2], geo.rect[3]];
-    const LEG_TOP = 0.55, TORSO = 0.68;
-    for (const leg of [-1, 1]) {
-      gl.uniform1f(p.u.uLeg, leg);
+    const band = (v0, v1) =>
+      [R[0], R[1] + R[3] * v0, R[2], R[3] * (v1 - v0)];
+    window.__figRect = R;      // review hook: current figure rect + gait
+    window.__figG = g;
+    const uvBand = (v0, v1) => [0, v0, 1, v1 - v0];
+    const set = (o) => {
+      gl.uniform1f(p.u.uSeg, o.seg || 0);
+      gl.uniform1f(p.u.uLeg, o.leg || 0);
       gl.uniform1f(p.u.uWalk, g.ph);
       gl.uniform1f(p.u.uWalkAmp, g.walkAmp);
-      gl.uniform1f(p.u.uBuild, 0);
-      this._quad(p,
-        [R[0], R[1] + R[3] * LEG_TOP, R[2], R[3] * (1 - LEG_TOP)],
-        [0, LEG_TOP, 1, 1 - LEG_TOP], skew, g.lean);
+      gl.uniform1f(p.u.uBuild, o.build ? 1 : 0);
+      gl.uniform1f(p.u.uArmAmp, o.arm ? 0.05 * g.walkAmp : 0);
+      gl.uniform2f(p.u.uHeadOff,
+        o.head ? -0.60 * g.sway / 0.305 : 0,
+        o.head ? -0.78 * g.bob / 0.305 : 0);
+      gl.uniform1f(p.u.uHeadTilt,
+        o.head ? -0.030 + g.lean * 0.45 : 0);
+    };
+    // back leg first, front leg over it; knee segments over their thighs
+    const legs = [
+      { seg: 2, leg: 1, v: [0.555, 0.755] },
+      { seg: 3, leg: 1, v: [0.720, 1.000] },
+      { seg: 2, leg: -1, v: [0.555, 0.755] },
+      { seg: 3, leg: -1, v: [0.720, 1.000] },
+    ];
+    for (const L of legs) {
+      set(L);
+      this._quad(p, band(L.v[0], L.v[1]), uvBand(L.v[0], L.v[1]),
+        skew, g.lean);
     }
-    gl.uniform1f(p.u.uLeg, 0);
-    gl.uniform1f(p.u.uWalkAmp, 0);
+    set({ torso: 1, build: 1, arm: 1 });
     gl.uniform1f(p.u.uBuild, 1);
-    this._quad(p,
-      [R[0], R[1], R[2], R[3] * TORSO],
-      [0, 0, 1, TORSO], skew, g.lean);
+    this._quad(p, band(0.215, 0.575), uvBand(0.215, 0.575), skew, g.lean);
+    // head last: upright, chin up, counter-bobbed (no body lean on the face)
+    set({ seg: 1, head: 1 });
+    this._quad(p, band(0.0, 0.305), uvBand(0.0, 0.305), skew, 0);
   }
 }

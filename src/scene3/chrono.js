@@ -292,9 +292,16 @@ export class Chrono {
       g.useProgram(pr.p);
       const fh = L.figure.h * this.dpr;
       const fw = fh * this.figAspect;
-      const fx = L.figure.cx * this.dpr - fw * 0.5 + camX * W * 0.35;
-      const fy = L.figure.feet * this.dpr - fh + camY * H * 0.35;
+      // slow weight shifts only - he is watching the machine, not shuffling
+      const bob = Math.sin(t * 1.3) * fh * 0.004;
+      const sway = Math.sin(t * 1.05 + 1.2) * fw * 0.010;
+      const fx = L.figure.cx * this.dpr - fw * 0.5 + camX * W * 0.35 + sway;
+      const fy = L.figure.feet * this.dpr - fh + camY * H * 0.35 + bob;
       g.uniform4f(pr.u.uRect, fx, fy, fw, fh);
+      // turned toward the dial (narrower shoulders, leaning to the clock) and
+      // gazing at it - the "watching the time machine" pose
+      g.uniform2f(pr.u.uPose, 0.87, 0.045);
+      g.uniform1f(pr.u.uGaze, 0.9 + 0.1 * Math.sin(t * 0.6));
       g.uniform2f(pr.u.uRes, W, H);
       g.uniform1i(pr.u.uFig, bind(g, tex.figure, 0));
       g.uniform1i(pr.u.uGrain, bind(g, tex.grain, 1));

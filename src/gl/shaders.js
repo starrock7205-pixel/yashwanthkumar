@@ -14,14 +14,44 @@ uniform vec2 uRes;
 uniform vec4 uUV;                          // sub-rect in the source texture
 uniform vec2 uSkew;                        // parallax / drift offset in pixels
 uniform float uRot;                        // lean, radians, around the feet
+uniform float uLeg;                        // 0 torso, -1 left leg, +1 right leg
+uniform float uWalk;                       // stride phase, radians
+uniform float uWalkAmp;                    // stride power 0..1
+uniform float uBuild;                      // shoulder breadth 0..1
 out vec2 vUV;
 out vec2 vLocal;
 out vec2 vScreen;
 void main(){
-  // the quad itself leans with the stride; the texture rides along rigidly
   vec2 a = aPos;
+
+  // ---- build: broader shoulders and chest, a fighter's frame -------------
+  if(uBuild > 0.0){
+    float sh = smoothstep(0.48, 0.57, a.y) * (1.0 - smoothstep(0.72, 0.84, a.y));
+    a.x = 0.5 + (a.x - 0.5) * (1.0 + 0.05 * uBuild * sh);
+  }
+
+  // ---- legs: a real stride cycle below the hip ---------------------------
+  // each leg crosses the centreline (the swagger), then recovers outward in
+  // stance; the returning leg lifts, so it shortens about the hip anchor.
+  // Alternating by PI between the layers makes them step one after the other.
+  if(uLeg != 0.0 && uWalkAmp > 0.0){
+    float ph = uWalk + (uLeg > 0.0 ? 3.14159265 : 0.0);
+    float c = 0.5 - 0.5 * cos(ph);            // 0 at the side .. 1 crossed over
+    float lift = max(0.0, -sin(ph));          // air time on the swing back
+    vec2 piv = vec2(uLeg < 0.0 ? 0.45 : 0.55, 0.06);
+    a.x += -uLeg * 0.085 * c * uWalkAmp;      // toward the centreline
+    a.y = piv.y + (a.y - piv.y) * (1.0 - 0.075 * lift * uWalkAmp);
+    float lr = -uLeg * 0.06 * sin(ph + 1.2) * uWalkAmp;   // thigh leads
+    vec2 d = a - piv;
+    float cc = cos(lr), ss = sin(lr);
+    a = piv + vec2(d.x * cc - d.y * ss, d.x * ss + d.y * cc);
+  }
+
+  // the whole body rocks about the feet - the strut, same pivot for every
+  // layer (computed from uUV so band draws lean around the real floor point)
   if(uRot != 0.0){
-    vec2 piv = vec2(0.5, 1.0);             // pivot at the feet
+    float feetY = (1.0 - uUV.y) / max(uUV.w, 1e-4);
+    vec2 piv = vec2(0.5, feetY);
     vec2 d = a - piv;
     float c = cos(uRot), s = sin(uRot);
     a = piv + vec2(d.x * c - d.y * s, d.x * s + d.y * c);
@@ -181,6 +211,7 @@ uniform float uDesat;
 uniform float uTime;
 uniform float uTalk;          // life 0..1: head tilt + breathing amount
 uniform float uShimmer;       // ambient beat, drives the rim sweep
+uniform float uLeg;         // 0 torso, -1 left leg, +1 right leg (mask)
 uniform float uFloorY;        // frame-space start of the glossy-floor band
 uniform vec2  uBand;          // wordmark cap-top / baseline in screen space
 out vec4 frag;
@@ -196,17 +227,22 @@ void main(){
   // micro head tilt: shear the top of the figure side to side, as if he is
   // nodding along to his own words
   vec2 uv = vUV;
-  float head = smoothstep(0.34, 0.02, vLocal.y);
+  float head = smoothstep(0.34, 0.02, vUV.y);
   float talk = uTalk * (0.55 * sin(uTime * 2.6) + 0.45 * sin(uTime * 4.1 + 1.9));
   uv.x += head * talk * 0.0075;
   uv.y += head * uTalk * 0.0016 * sin(uTime * 3.3 + 0.8);
   // chest breathing: a slow horizontal swell around the chest line
-  float chest = exp(-pow((vLocal.y - 0.46) * 5.2, 2.0));
+  float chest = exp(-pow((vUV.y - 0.46) * 5.2, 2.0));
   float breath = sin(uTime * 0.55) * uTalk;
   uv.x = (uv.x - 0.5) * (1.0 + chest * breath * 0.012) + 0.5;
 
   vec4 s = sampleClip(uv);
   float a = s.a;
+  if(a <= 0.004) discard;
+  // puppet split: each leg layer keeps only its own half of the photograph
+  // (soft edge so the seam never jaggies against the dark trousers)
+  if(uLeg < 0.0) a *= 1.0 - smoothstep(0.492, 0.508, vUV.x);
+  else if(uLeg > 0.0) a *= smoothstep(0.492, 0.508, vUV.x);
   if(a <= 0.004) discard;
   vec3 col = s.rgb;                     // straight alpha: colour as shot
 
@@ -256,8 +292,8 @@ void main(){
   }
   // his shoes dissolve into the dark: the photograph is framed to the thigh,
   // and the fade is what turns that crop into a deliberate stance in the void
-  a *= smoothstep(0.0, uFeetFade, 1.0 - vLocal.y);
-  a *= smoothstep(0.0, uTopFade, vLocal.y);
+  a *= smoothstep(0.0, uFeetFade, 1.0 - vUV.y);
+  a *= smoothstep(0.0, uTopFade, vUV.y);
 
   if(uFloorY < 1.0 && vUV.y > uFloorY){
     float depth = clamp((vUV.y - uFloorY) / max(1.0 - uFloorY, 1e-3), 0.0, 1.0);
@@ -265,8 +301,8 @@ void main(){
     col *= mix(1.0, 0.10, smoothstep(0.0, 0.95, depth));
   }
 
-  float n2 = texture(uGrunge, vLocal * vec2(1.7, 0.9) + vec2(0.13, 0.41)).r;
-  float field = n2 * 0.45 + (1.0 - vLocal.y) * 0.55;   // surfaces feet-first
+  float n2 = texture(uGrunge, vUV * vec2(1.7, 0.9) + vec2(0.13, 0.41)).r;
+  float field = n2 * 0.45 + (1.0 - vUV.y) * 0.55;      // surfaces feet-first
   a *= clamp((uReveal * 1.4 - field) / 0.4, 0.0, 1.0) * uOpacity;
 
   frag = vec4(col * a, a);

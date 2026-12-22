@@ -15,6 +15,7 @@ import { initUniverse } from './scene2/boot2.js';
 import { initChrono } from './scene3/boot3.js';
 import { initGallery } from './scene4/boot4.js';
 import { initFinale } from './scene6/boot6.js';
+import { initSceneAura, pulseRing } from './fx.js';
 
 // a cinematic page manages its own positions; the browser restoring an old
 // scroll offset mid-boot yanks the visitor (and any scripted anchor) around
@@ -28,6 +29,21 @@ const bootFill = document.getElementById('bootFill');
 const bootEnter = document.getElementById('bootEnter');
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// the aurora veil learns which scene owns the viewport (obsidian -> crimson
+// ember -> midnight emerald); safe to start before boot finishes
+initSceneAura();
+
+// one cue, one place: adds the root class, and on the settle beat fires the
+// shockwave ring around the portrait where he plants his feet
+function fireCue(name) {
+  root.classList.add(`is-${name}`);
+  if (name === 'settled' && app.layout) {
+    const L = app.layout;
+    pulseRing(document.querySelector('.stage-wrap'),
+      L.hero.cx, L.hero.feet - L.hero.h * 0.4, L.hero.h * 0.62, 0);
+  }
+}
 
 const app = {
   stage: null,
@@ -106,7 +122,7 @@ function begin() {
     if (Number.isFinite(at)) {
       app.t0 = performance.now() - at * 1000;
       for (const [when, name] of CUES) {
-        if (at >= when) { app.fired.add(name); root.classList.add(`is-${name}`); }
+        if (at >= when) { app.fired.add(name); fireCue(name); }
       }
     }
   }
@@ -114,7 +130,7 @@ function begin() {
     // honour the preference fully: land on the finished composition and hold it
     // still - no build-up, no looping walk, no drifting grain
     app.t0 = performance.now() - T.settled * 1000;
-    for (const [, name] of CUES) root.classList.add(`is-${name}`);
+    for (const [, name] of CUES) fireCue(name);
     renderStill();
     window.addEventListener('resize', debounce(renderStill, 160));
     return;
@@ -166,7 +182,7 @@ function frame(now) {
   for (const [at, name] of CUES) {
     if (t >= at && !app.fired.has(name)) {
       app.fired.add(name);
-      root.classList.add(`is-${name}`);
+      fireCue(name);
     }
   }
 
@@ -198,7 +214,7 @@ function degrade(reason) {
   root.classList.remove('is-booting');
   root.classList.add('is-fallback');
   boot.classList.add('is-done');
-  for (const [, name] of CUES) root.classList.add(`is-${name}`);
+  for (const [, name] of CUES) fireCue(name);
   document.querySelector('.stage-wrap').insertAdjacentHTML('afterbegin',
     '<div class="fallback"><p>YASHWANTH</p>'
     + '<small>Hyderabad · Telangana · India</small></div>');

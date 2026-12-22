@@ -531,3 +531,115 @@ html.is-booting .hdr { opacity: 0; }
     transition-delay: 0ms !important;
   }
 }
+
+/* ==========================================================================
+   Kinetic light — the breathing aurora veil and the silhouette shockwave.
+
+   The veil is ONE fixed layer blended with `screen`: black becomes the
+   gradient exactly (obsidian #050507 -> crimson ember #240812 -> midnight
+   emerald #061C1A), white text stays white, and nothing in the scenes has
+   to know it exists. Each of the three mesh layers only ever moves on the
+   compositor (transform), and the scene crossfade is a plain opacity
+   transition — so the whole effect costs one blended quad at 60fps.
+   ========================================================================== */
+
+.aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 100;               /* above every scene, below nothing */
+  overflow: hidden;
+  pointer-events: none;
+  mix-blend-mode: screen;
+}
+.aurora > div {
+  position: absolute;
+  inset: -22%;
+  opacity: 0;
+  transition: opacity 1.7s ease;
+  will-change: transform, opacity;
+  animation: auroraBreath var(--dur, 20s) ease-in-out infinite alternate;
+}
+/* Obsidian — cool graphite drift, the page's resting state */
+.aurora > div:nth-child(1) {
+  --dur: 17s;
+  background:
+    radial-gradient(42% 52% at 24% 30%, rgba(120, 132, 164, .13), transparent 64%),
+    radial-gradient(38% 46% at 76% 68%, rgba(74, 84, 116, .16), transparent 62%),
+    radial-gradient(56% 44% at 58% 14%, rgba(36, 44, 74, .24), transparent 66%),
+    radial-gradient(50% 56% at 36% 86%, rgba(92, 70, 112, .12), transparent 68%);
+}
+/* Crimson Ember — #240812 territory */
+.aurora > div:nth-child(2) {
+  --dur: 23s;
+  animation-delay: -6s;
+  background:
+    radial-gradient(44% 54% at 26% 30%, rgba(255, 42, 84, .15), transparent 64%),
+    radial-gradient(40% 48% at 74% 66%, rgba(150, 20, 44, .30), transparent 62%),
+    radial-gradient(56% 44% at 58% 16%, rgba(120, 16, 36, .26), transparent 66%),
+    radial-gradient(52% 56% at 34% 84%, rgba(70, 8, 22, .40), transparent 70%);
+}
+/* Midnight Emerald — #061C1A territory */
+.aurora > div:nth-child(3) {
+  --dur: 27s;
+  animation-delay: -14s;
+  background:
+    radial-gradient(44% 54% at 27% 31%, rgba(16, 185, 129, .15), transparent 64%),
+    radial-gradient(40% 48% at 75% 67%, rgba(8, 96, 78, .26), transparent 62%),
+    radial-gradient(56% 44% at 57% 15%, rgba(6, 64, 56, .34), transparent 66%),
+    radial-gradient(52% 56% at 35% 85%, rgba(4, 44, 40, .38), transparent 70%);
+}
+@keyframes auroraBreath {
+  from { transform: translate3d(-2.2%, -1.6%, 0) scale(1.02); }
+  to   { transform: translate3d(2.4%, 2.0%, 0) scale(1.09); }
+}
+/* scene map: 1 hero + 2 universe crossfade, 3 crimson, 4 emerald, 6 ember */
+html:not([data-scene]) .aurora > div:nth-child(1),
+html[data-scene="1"] .aurora > div:nth-child(1) { opacity: .95; }
+html[data-scene="2"] .aurora > div:nth-child(1) { opacity: .62; }
+html[data-scene="2"] .aurora > div:nth-child(2) { opacity: .52; }
+html[data-scene="3"] .aurora > div:nth-child(2) { opacity: .82; }
+html[data-scene="4"] .aurora > div:nth-child(3) { opacity: .80; }
+html[data-scene="6"] .aurora > div:nth-child(2) { opacity: .72; }
+
+/* --------------------------------------------------------------------------
+   Shockwave ring — a light pulse around the portrait. Spawned by fx.js,
+   self-removing; the expanding scale and the fade are pure compositor.
+   -------------------------------------------------------------------------- */
+.fx-ring {
+  position: absolute;
+  z-index: 40;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 42, 84, .60);
+  box-shadow: 0 0 16px rgba(255, 42, 84, .32),
+              inset 0 0 12px rgba(255, 42, 84, .20);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(.24);
+  mix-blend-mode: screen;
+  animation: fxRingOut 1.2s cubic-bezier(.18, .8, .3, 1) forwards;
+}
+.fx-ring::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 1px solid rgba(16, 185, 129, .55);
+  opacity: 0;
+  transform: scale(.9);
+  animation: fxRingOut2 1.2s .13s cubic-bezier(.18, .8, .3, 1) forwards;
+}
+@keyframes fxRingOut {
+  0%   { opacity: 0; transform: translate(-50%, -50%) scale(.24); }
+  14%  { opacity: .9; }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
+}
+@keyframes fxRingOut2 {
+  0%   { opacity: 0; transform: scale(.85); }
+  18%  { opacity: .7; }
+  100% { opacity: 0; transform: scale(1.55); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aurora > div { animation: none; }
+  .fx-ring { display: none; }
+}

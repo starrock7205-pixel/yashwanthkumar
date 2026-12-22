@@ -69,9 +69,10 @@ void main(){
 }`;
 
 // --------------------------------------------------------------------------
-// Letter: glyph coverage from the word atlas, surfaced with the distressed
-// texture lifted from the supplied artwork, and revealed by a directional
-// dissolve rather than a plain opacity fade.
+// Letter: glyph coverage from the word atlas, surfaced as a brushed gunmetal
+// plate (#27272F) with two light beams — crimson #FF2A54 leading, emerald
+// #10B981 trailing — sweeping the whole wordmark on one diagonal sheet, and
+// revealed by a directional dissolve rather than a plain opacity fade.
 // --------------------------------------------------------------------------
 export const FRAG_LETTER = `#version 300 es
 precision highp float;
@@ -82,13 +83,13 @@ uniform sampler2D uGlyph;
 uniform sampler2D uGrunge;
 uniform vec2  uGrungeScale;
 uniform vec2  uGrungeOffset;
-uniform vec3  uInk;
 uniform float uOpacity;
 uniform float uReveal;      // 0..1 dissolve
 uniform float uSoften;      // simulated defocus while materialising
 uniform float uEdgeLight;
 uniform float uWear;        // how distressed the paint is
 uniform float uWearGain;    // contrast of the wear pattern
+uniform float uTime;        // drives the beam sweep
 out vec4 frag;
 
 // Directional smear along the axis the letter is travelling. Blurring in x too
@@ -117,15 +118,32 @@ void main(){
   float wear = mix(tex, tex2, 0.42);
   wear = clamp((wear - 0.5) * uWearGain + 0.5, 0.0, 1.0);
 
-  // the artwork red is not flat: scratches drop it toward a dried oxblood, and
-  // the untouched paint sits a little hotter than the base ink
-  vec3 col = uInk * mix(1.0 - uWear, 1.0 + uWear * 0.30, wear);
-  col = mix(col, uInk * vec3(0.42, 0.30, 0.30),
+  // brushed gunmetal: a vertical sheen bracketing #27272F — darker at the
+  // baseline, lifting toward the cap line like a milled plate
+  vec3 metal = mix(vec3(0.098, 0.098, 0.122), vec3(0.224, 0.224, 0.271),
+                   pow(1.0 - clamp(vLocal.y, 0.0, 1.0), 0.9));
+  // the wear still bites: scratches drop the plate toward near-black metal
+  vec3 col = metal * mix(1.0 - uWear, 1.0 + uWear * 0.55, wear);
+  col = mix(col, metal * 0.30,
             smoothstep(0.30, 0.02, wear) * uWear * 1.2);
+
+  // two light beams sweep the wordmark on ONE diagonal sheet in screen space
+  // (so they cross the letter gaps as a single beam): crimson #FF2A54 leading,
+  // emerald #10B981 trailing half a cycle behind, both catching on the wear
+  float d = (vScreen.x + vScreen.y) * 0.5;
+  float g1 = (d - fract(uTime * 0.05)) * 8.5;
+  float g2 = (d - fract(uTime * 0.05 + 0.55)) * 8.5;
+  float beamC = exp(-g1 * g1);
+  float beamE = exp(-g2 * g2);
+  float haloC = exp(-g1 * g1 * 0.12);
+  float haloE = exp(-g2 * g2 * 0.12);
+  float bite = 0.62 + wear * 0.55;
+  col += vec3(1.000, 0.165, 0.329) * (beamC * 0.85 + haloC * 0.14) * bite;
+  col += vec3(0.063, 0.725, 0.506) * (beamE * 0.62 + haloE * 0.11) * bite;
 
   // a hair of lift along the top of each stroke, as if lit from above
   float lift = smoothstep(0.0, 0.22, 1.0 - vLocal.y);
-  col += uInk * lift * uEdgeLight * 0.28;
+  col += vec3(0.42, 0.45, 0.55) * lift * uEdgeLight * 0.30;
 
   // dissolve: threshold the texture so the letter emerges in flecks rather than
   // fading uniformly. n is the "appears last" field - low n surfaces first, so

@@ -26,7 +26,6 @@ import {
   VERT, FRAG_BG, FRAG_LETTER, FRAG_FIGURE, FRAG_SHADOW, FRAG_POST,
 } from './shaders.js';
 
-const INK = [0.871, 0.106, 0.110];    // #DE1B1C, sampled from the artwork
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (v) => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 
@@ -273,7 +272,8 @@ export class Stage {
       gl.useProgram(p.p);
       gl.uniform1i(p.u.uGlyph, bind(gl, this.tex.glyph, 0));
       gl.uniform1i(p.u.uGrunge, bind(gl, this.tex.grunge, 1));
-      gl.uniform3f(p.u.uInk, INK[0], INK[1], INK[2]);
+      // the diagonal crimson/emerald beam sweep across the gunmetal letters
+      gl.uniform1f(p.u.uTime, time);
       // the distressed surface is sampled in SCREEN space so it reads as one
       // continuous worn sheet across all nine letters, not nine tiles
       gl.uniform2f(p.u.uGrungeScale, aspect * this.wearScale, this.wearScale);

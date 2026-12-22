@@ -64,6 +64,7 @@
 
 .g-card__in {
   display: block;
+  position: relative;          /* anchors the cursor-spotlight pseudo */
   transform-style: preserve-3d;
   transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1),
               filter 0.5s ease;
@@ -136,6 +137,58 @@
 .g-card:focus-visible .g-card__in {
   transform: translateZ(30px) scale(1.022);
   filter: brightness(1.12) drop-shadow(0 10px 34px var(--tint, rgba(255, 140, 60, 0.4)));
+}
+
+/* --------------------------------------------------------------------------
+   Kinetic light on hover: a cursor-tracking radial glow (the layer itself
+   translates — compositor only, driven by --mouse-x/--mouse-y set from
+   boot4.js) and a holographic border whose crimson -> amber -> emerald
+   gradient shifts while hovered. The card's own 3D lift lives above; the
+   tilt that follows the cursor is composed per-frame in boot4.js.
+   -------------------------------------------------------------------------- */
+.g-card__in::after {
+  content: '';
+  position: absolute;
+  inset: -14%;
+  pointer-events: none;
+  background: radial-gradient(320px circle at 50% 50%,
+      rgba(255, 255, 255, .09),
+      rgba(255, 42, 84, .17) 34%,
+      rgba(245, 158, 11, .11) 56%,
+      transparent 74%);
+  transform: translate3d(var(--mouse-x, 0px), var(--mouse-y, 0px), 0);
+  opacity: 0;
+  transition: opacity .35s ease;
+  mix-blend-mode: screen;
+}
+.g-card:hover .g-card__in::after,
+.g-card:focus-visible .g-card__in::after { opacity: 1; }
+
+.g-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  padding: 1.5px;
+  pointer-events: none;
+  background: linear-gradient(115deg, #ff2a54, #f59e0b 35%, #10b981 65%, #ff2a54);
+  background-size: 300% 100%;
+  background-position: 0% 0%;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: 0;
+  transition: opacity .3s ease;
+  animation: holoSlide 2.8s linear infinite paused;
+}
+.g-card:hover::after,
+.g-card:focus-visible::after {
+  opacity: 1;
+  animation-play-state: running;
+}
+@keyframes holoSlide {
+  to { background-position: 300% 0; }
 }
 .g-card:focus-visible {
   outline: none;
@@ -257,4 +310,8 @@
 @media (prefers-reduced-motion: reduce) {
   .g-card__in { animation: none; }
   .g-label { transition-duration: 0.01ms; transition-delay: 0s; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-card::after { animation: none; }
 }
